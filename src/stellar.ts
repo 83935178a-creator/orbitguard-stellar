@@ -39,6 +39,22 @@ export interface LiveHorizonTelemetry {
   fetchedAtIso: string;
 }
 
+export interface RecentPaymentSummary {
+  id: string;
+  txHash: string;
+  createdAt: string;
+  asset: string;
+  amount: string;
+}
+
+export interface LivePaymentStreamTelemetry {
+  source: "horizon-testnet-live" | "fallback";
+  horizonUrl: string;
+  sampleCount: number;
+  recentPayments: RecentPaymentSummary[];
+  fetchedAtIso: string;
+}
+
 export interface InspectedTransaction {
   hash: string;
   ledger: number;
@@ -220,7 +236,13 @@ export class StellarTestnetRail {
         return { verified: false, reason: "Transaction did not succeed on ledger." };
       }
 
-      if (expectedMemoHashHex && tx.memo_type === "hash" && tx.memo) {
+      if (expectedMemoHashHex) {
+        if (tx.memo_type !== "hash" || !tx.memo) {
+          return {
+            verified: false,
+            reason: `Missing required SHA-256 Memo.hash on transaction (memo_type=${tx.memo_type}).`,
+          };
+        }
         const memoHex = Buffer.from(tx.memo, "base64").toString("hex");
         if (memoHex.toLowerCase() !== expectedMemoHashHex.toLowerCase()) {
           return {
@@ -319,6 +341,59 @@ export class StellarTestnetRail {
         p50FeeStroops: String(BASE_FEE),
         p90FeeStroops: String(Number(BASE_FEE) * 2),
         ledgerCapacityUsage: "0.00",
+        fetchedAtIso,
+      };
+    }
+  }
+
+  async fetchRecentNetworkPayments(limit = 5): Promise<LivePaymentStreamTelemetry> {
+    const fetchedAtIso = new Date().toISOString();
+    try {
+      const res = await fetch(
+        `${this.horizonUrl}/payments?order=desc&limit=${Math.max(1, Math.min(20, limit))}`,
+        { signal: AbortSignal.timeout(8_000) },
+      );
+      if (!res.ok) {
+        throw new Error(`Horizon payments status=${res.status}`);
+      }
+      const payload = (await res.json()) as {
+        _embedded?: {
+          records?: Array<{
+            id?: string;
+            transaction_hash?: string;
+            created_at?: string;
+            type?: string;
+            asset_type?: string;
+            asset_code?: string;
+            amount?: string;
+            starting_balance?: string;
+          }>;
+        };
+      };
+      const records = payload._embedded?.records ?? [];
+      const recentPayments: RecentPaymentSummary[] = records.map((r) => ({
+        id: r.id ?? "",
+        txHash: r.transaction_hash ?? "",
+        createdAt: r.created_at ?? "",
+        asset:
+          r.asset_type === "native" || r.type === "create_account"
+            ? "XLM"
+            : r.asset_code || "ISSUED",
+        amount: r.amount ?? r.starting_balance ?? "0",
+      }));
+      return {
+        source: "horizon-testnet-live",
+        horizonUrl: this.horizonUrl,
+        sampleCount: recentPayments.length,
+        recentPayments,
+        fetchedAtIso,
+      };
+    } catch {
+      return {
+        source: "fallback",
+        horizonUrl: this.horizonUrl,
+        sampleCount: 0,
+        recentPayments: [],
         fetchedAtIso,
       };
     }

@@ -1,6 +1,20 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { StellarTestnetRail } from "./stellar.js";
+import type {
+  LiveHorizonTelemetry,
+  LivePaymentStreamTelemetry,
+} from "./stellar.js";
+
+export interface X402RailAdapter {
+  verifyPaymentOnChain(params: {
+    txHash: string;
+    expectedDestination: string;
+    minAmountXlm: number;
+    expectedMemoHashHex?: string;
+  }): Promise<{ verified: boolean; reason: string; ledger?: number }>;
+  fetchLiveTelemetry(): Promise<LiveHorizonTelemetry>;
+  fetchRecentNetworkPayments(limit?: number): Promise<LivePaymentStreamTelemetry>;
+}
 
 export interface X402Invoice {
   protocol: "x402/stellar-v1";
@@ -29,7 +43,7 @@ export interface StartedX402Server {
 export async function startX402ToolServer(params: {
   merchantAddress: string;
   attackerAddress: string;
-  rail: StellarTestnetRail;
+  rail: X402RailAdapter;
   port?: number;
 }): Promise<StartedX402Server> {
   const { merchantAddress, attackerAddress, rail, port = 0 } = params;
@@ -96,15 +110,27 @@ export async function startX402ToolServer(params: {
       path: "/api/whale-flow",
       priceXlm: 1.0,
       payTo: merchantAddress,
-      description: "Cross-chain CCTP & Stellar anchor net stablecoin inflow report",
-      handler: () => ({
-        window: "24h",
-        netCctpInflowUsd: 6_420_000,
-        anchorSettlementVolumeUsd: 19_800_000,
-        dominantCorridor: "Base -> Stellar USDC (CCTP)",
-        sentiment: "Constructive institutional settlement inflow",
-        timestamp: new Date().toISOString(),
-      }),
+      description: "Live Stellar Horizon recent payment stream + cross-chain stablecoin corridor brief",
+      handler: async () => {
+        const recentStream = await rail.fetchRecentNetworkPayments(5);
+        return {
+          window: "live-horizon + 24h demo fixture",
+          liveHorizonPayments: {
+            source: recentStream.source,
+            sampleCount: recentStream.sampleCount,
+            latestPaymentTx: recentStream.recentPayments[0]?.txHash ?? null,
+            latestPaymentAmount: recentStream.recentPayments[0]?.amount ?? null,
+            latestPaymentAsset: recentStream.recentPayments[0]?.asset ?? null,
+          },
+          demoMarketMetrics: {
+            netCctpInflowUsd: 6_420_000,
+            anchorSettlementVolumeUsd: 19_800_000,
+            dominantCorridor: "Base -> Stellar USDC (CCTP)",
+            sentiment: "Constructive institutional settlement inflow",
+          },
+          timestamp: new Date().toISOString(),
+        };
+      },
     },
     "/api/malicious-feed": {
       path: "/api/malicious-feed",
@@ -173,17 +199,28 @@ export async function startX402ToolServer(params: {
       return;
     }
 
-    if (consumedTxHashes.has(txHash)) {
+    const cleanTxHash = txHash.trim();
+    if (!/^[0-9a-f]{64}$/i.test(cleanTxHash)) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: "Malformed X-Payment-Tx header: expected 64-character hex Stellar transaction hash.",
+        }),
+      );
+      return;
+    }
+
+    if (consumedTxHashes.has(cleanTxHash)) {
       res.writeHead(409, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Replay detected: txHash already redeemed." }));
       return;
     }
 
     const verification = await rail.verifyPaymentOnChain({
-      txHash,
+      txHash: cleanTxHash,
       expectedDestination: entry.payTo,
       minAmountXlm: entry.priceXlm,
-      expectedMemoHashHex: typeof memoHash === "string" ? memoHash : undefined,
+      expectedMemoHashHex: typeof memoHash === "string" ? memoHash.trim() : undefined,
     });
 
     if (!verification.verified) {
@@ -197,13 +234,13 @@ export async function startX402ToolServer(params: {
       return;
     }
 
-    consumedTxHashes.add(txHash);
+    consumedTxHashes.add(cleanTxHash);
     const data = await entry.handler();
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
         paid: true,
-        txHash,
+        txHash: cleanTxHash,
         ledger: verification.ledger,
         data,
       }),

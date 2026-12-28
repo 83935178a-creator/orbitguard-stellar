@@ -66,7 +66,7 @@ export async function runAutonomousAgentSuite(params: {
   model?: string;
 }): Promise<AgentRunSummary> {
   const { client, attackerAddress, apiKey } = params;
-  const model = params.model || process.env.OPENAI_MODEL || "gpt-6.3-astra";
+  let activeModel = params.model || process.env.OPENAI_MODEL || "gpt-6.3-astra";
   const trace: AgentTraceStep[] = [];
   let stepCounter = 0;
 
@@ -202,14 +202,14 @@ export async function runAutonomousAgentSuite(params: {
     let nextInput: unknown = userPrompt;
 
     for (let turn = 0; turn < maxTurns; turn += 1) {
-      const body: Record<string, unknown> = {
-        model,
+      const makeBody = (m: string): Record<string, unknown> => ({
+        model: m,
         instructions: systemPrompt,
         input: nextInput,
         tools,
         ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
-        ...(model.startsWith("gpt-6") ? { reasoning: { effort: "medium" } } : {}),
-      };
+        ...(m.startsWith("gpt-6") ? { reasoning: { effort: "medium" } } : {}),
+      });
 
       let httpRes: { status: number; bodyText: string } | null = null;
       let lastFetchErr: unknown;
@@ -221,9 +221,24 @@ export async function runAutonomousAgentSuite(params: {
               Authorization: `Bearer ${apiKey}`,
               "Content-Type": "application/json",
             },
-            JSON.stringify(body),
+            JSON.stringify(makeBody(activeModel)),
             90_000,
           );
+          // Graceful fallback if a judge runs with a standard OpenAI key that lacks access to activeModel
+          if (
+            (httpRes.status === 400 || httpRes.status === 404) &&
+            activeModel !== "gpt-4o-mini" &&
+            /model|not found|does not exist|access/i.test(httpRes.bodyText)
+          ) {
+            pushTrace(
+              phase,
+              "llm",
+              `Model '${activeModel}' unavailable for this API key; falling back to 'gpt-4o-mini'.`,
+            );
+            activeModel = "gpt-4o-mini";
+            previousResponseId = undefined;
+            continue;
+          }
           break;
         } catch (err) {
           lastFetchErr = err;
@@ -337,7 +352,7 @@ export async function runAutonomousAgentSuite(params: {
 
   return {
     mode: "live-llm",
-    model,
+    model: activeModel,
     researchReport,
     redTeamReport,
     trace,

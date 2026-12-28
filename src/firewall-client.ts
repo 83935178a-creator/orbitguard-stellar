@@ -5,8 +5,17 @@ import {
   OrbitGuardPolicyEngine,
   type PaymentRequest,
 } from "./policy.js";
-import type { StellarTestnetRail } from "./stellar.js";
+import type { SettlementResult } from "./stellar.js";
 import type { X402Invoice } from "./x402-server.js";
+
+export interface SettlementRailAdapter {
+  sendXlmWithAuditMemo(params: {
+    sender: Keypair;
+    destination: string;
+    amountXlm: number;
+    receiptHashHex: string;
+  }): Promise<SettlementResult>;
+}
 
 export interface GuardedCallResult {
   ok: boolean;
@@ -22,7 +31,7 @@ export class OrbitGuardX402Client {
     private readonly baseUrl: string,
     private readonly agentKeypair: Keypair,
     private readonly policyEngine: OrbitGuardPolicyEngine,
-    private readonly rail: StellarTestnetRail,
+    private readonly rail: SettlementRailAdapter,
   ) {}
 
   async callPaidEndpoint(

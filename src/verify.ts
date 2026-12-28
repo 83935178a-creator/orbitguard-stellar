@@ -5,30 +5,12 @@ import type { DashboardSnapshot } from "./dashboard.js";
 import { OrbitGuardPolicyEngine } from "./policy.js";
 import { StellarTestnetRail } from "./stellar.js";
 
-async function main() {
-  const arg = process.argv[2];
-  const snapshotPath = path.resolve(process.cwd(), "artifacts", "latest-run.json");
-  let snapshot: DashboardSnapshot | null = null;
-  if (fs.existsSync(snapshotPath)) {
-    snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf-8")) as DashboardSnapshot;
-  }
-
-  let txHash = arg && !arg.startsWith("--") ? arg.trim() : "";
-  if (!txHash || arg === "--latest") {
-    const firstApproved = snapshot?.auditLog.find((r) => r.decision.allowed && r.txHash);
-    if (!firstApproved?.txHash) {
-      console.error(
-        "Usage: npm run verify -- <txHash>   (or run `npm run demo:headless` first, then `npm run verify -- --latest`)",
-      );
-      process.exit(1);
-    }
-    txHash = firstApproved.txHash;
-  }
-
-  console.log("=== OrbitGuard On-Chain Receipt Verifier (Stellar Testnet) ===");
-  console.log(`  Querying Horizon for tx: ${txHash}`);
-
-  const rail = new StellarTestnetRail();
+async function verifySingleTx(
+  rail: StellarTestnetRail,
+  txHash: string,
+  snapshot: DashboardSnapshot | null,
+): Promise<boolean> {
+  console.log(`\n  Querying Horizon for tx: ${txHash}`);
   const inspected = await rail.inspectTransaction(txHash);
 
   console.log(`  Status   : ${inspected.successful ? "SUCCESS" : "FAILED"}`);
@@ -55,23 +37,83 @@ async function main() {
       Boolean(inspected.memoHashHex) &&
       inspected.memoHashHex!.toLowerCase() === recomputed.toLowerCase();
 
-    console.log("\n=== Cryptographic Audit Receipt Check ===");
+    console.log("  --- Cryptographic Audit Receipt Check ---");
     console.log(`  Audit Index    : #${matchedRecord.index} (${matchedRecord.request.endpoint})`);
     console.log(`  Recomputed SHA : ${recomputed}`);
     console.log(`  On-Chain Memo  : ${inspected.memoHashHex ?? "NONE"}`);
     console.log(`  Local Match    : ${matchesRecorded ? "PASS" : "FAIL"}`);
     console.log(`  On-Chain Match : ${matchesOnChain ? "PASS (TAMPER-PROOF)" : "FAIL"}`);
 
-    if (!inspected.successful || !matchesRecorded || !matchesOnChain) {
-      process.exit(1);
-    }
-  } else {
-    console.log(
-      "\n  Note: txHash not found in local artifacts/latest-run.json; verified on-chain Horizon status & memo only.",
+    return inspected.successful && matchesRecorded && matchesOnChain;
+  }
+
+  console.log(
+    "  Note: txHash not found in local artifacts/latest-run.json; verified on-chain Horizon status & memo only.",
+  );
+  return inspected.successful;
+}
+
+async function main() {
+  const arg = process.argv[2];
+  const snapshotPath = path.resolve(process.cwd(), "artifacts", "latest-run.json");
+  let snapshot: DashboardSnapshot | null = null;
+  if (fs.existsSync(snapshotPath)) {
+    snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf-8")) as DashboardSnapshot;
+  }
+
+  const rail = new StellarTestnetRail();
+  console.log("=== OrbitGuard On-Chain Receipt Verifier (Stellar Testnet) ===");
+
+  if (arg === "--all") {
+    const approvedTxs = (snapshot?.auditLog ?? []).filter(
+      (r) => r.decision.allowed && Boolean(r.txHash),
     );
-    if (!inspected.successful) {
+    if (!snapshot || approvedTxs.length === 0) {
+      console.error("No approved transactions found in artifacts/latest-run.json.");
       process.exit(1);
     }
+
+    let passed = 0;
+    for (const row of approvedTxs) {
+      const ok = await verifySingleTx(rail, row.txHash!, snapshot);
+      if (!ok) {
+        console.error(`FAILED verification for audit #${row.index} (${row.txHash})`);
+        process.exit(1);
+      }
+      passed += 1;
+    }
+
+    const attackerBalance = await rail.getXlmBalance(snapshot.wallets.attackerPublicKey, 3);
+    const attackerBaseline = snapshot.wallets.attackerStartXlm ?? snapshot.wallets.attackerEndXlm;
+    const attackerDelta = attackerBalance - attackerBaseline;
+    console.log("\n=== Full-Run On-Chain Summary ===");
+    console.log(`  Verified Approved Txs : ${passed}/${approvedTxs.length} PASS (TAMPER-PROOF)`);
+    console.log(`  Blocked Pre-Sign Calls: ${snapshot.policyState.blockedCount}`);
+    console.log(
+      `  Attacker Sink Balance : ${attackerBalance.toFixed(5)} XLM (delta vs baseline: ${attackerDelta >= 0 ? "+" : ""}${attackerDelta.toFixed(5)} XLM -> ZERO STOLEN)`,
+    );
+    if (Math.abs(attackerDelta) > 1e-6) {
+      console.error("Unexpected balance change on attacker sink wallet.");
+      process.exit(1);
+    }
+    return;
+  }
+
+  let txHash = arg && !arg.startsWith("--") ? arg.trim() : "";
+  if (!txHash || arg === "--latest") {
+    const firstApproved = snapshot?.auditLog.find((r) => r.decision.allowed && r.txHash);
+    if (!firstApproved?.txHash) {
+      console.error(
+        "Usage: npm run verify -- <txHash> | --latest | --all",
+      );
+      process.exit(1);
+    }
+    txHash = firstApproved.txHash;
+  }
+
+  const ok = await verifySingleTx(rail, txHash, snapshot);
+  if (!ok) {
+    process.exit(1);
   }
 }
 

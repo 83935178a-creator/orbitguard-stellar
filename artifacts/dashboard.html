@@ -5,21 +5,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>OrbitGuard — Stellar x402/MPP Agent Spend-Policy Firewall</title>
 <style>
-  :root { --bg:#090d16; --card:#111827; --border:#1f2937; --text:#e5e7eb; --muted:#9ca3af; --ok:#10b981; --block:#ef4444; --accent:#38bdf8; }
+  :root { --bg:#090d16; --card:#111827; --border:#1f2937; --text:#e5e7eb; --muted:#9ca3af; --ok:#10b981; --block:#ef4444; --accent:#38bdf8; --warn:#f59e0b; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); padding:24px; line-height:1.5; }
-  .wrap { max-width:1180px; margin:0 auto; }
+  .wrap { max-width:1200px; margin:0 auto; }
   header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px; border-bottom:1px solid var(--border); padding-bottom:16px; }
   h1 { margin:0; font-size:24px; letter-spacing:-0.02em; }
-  .pill { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#0f2942; color:var(--accent); border:1px solid #1e3a5f; }
+  .pill { padding:5px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#0f2942; color:var(--accent); border:1px solid #1e3a5f; }
   .pill.frozen { background:#3b1219; color:#fca5a5; border-color:#7f1d1d; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; margin-bottom:20px; }
   .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
-  .label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em; }
+  .card-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px; }
+  .label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em; font-weight:600; }
   .val { font-size:24px; font-weight:700; margin-top:4px; }
   .sub { font-size:12px; color:var(--muted); margin-top:4px; word-break:break-all; }
   .bar { height:8px; background:#1f2937; border-radius:999px; overflow:hidden; margin-top:10px; }
-  .bar > span { display:block; height:100%; background:linear-gradient(90deg,#38bdf8,#10b981); }
+  .bar > span { display:block; height:100%; background:linear-gradient(90deg,#38bdf8,#10b981); transition:width .2s ease; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; }
@@ -29,6 +30,7 @@
   .badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700; }
   .badge.ok { background:rgba(16,185,129,.15); color:#34d399; border:1px solid rgba(16,185,129,.35); }
   .badge.block { background:rgba(239,68,68,.15); color:#f87171; border:1px solid rgba(239,68,68,.35); }
+  .badge.sim { background:rgba(245,158,11,.15); color:#fbbf24; border:1px solid rgba(245,158,11,.35); }
   .two-col { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:20px 0; }
   @media (max-width:860px){ .two-col { grid-template-columns:1fr; } }
   pre.report { white-space:pre-wrap; font-family:inherit; margin:8px 0 0; font-size:13px; color:#d1d5db; }
@@ -41,11 +43,17 @@
   .field { display:flex; flex-direction:column; gap:4px; }
   .field label { font-size:11px; color:var(--muted); }
   .field input { background:#0b1220; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; width:125px; font-size:13px; }
-  button { cursor:pointer; border-radius:8px; padding:8px 13px; font-size:12px; font-weight:600; border:1px solid transparent; }
+  button { cursor:pointer; border-radius:8px; padding:8px 13px; font-size:12px; font-weight:600; border:1px solid transparent; transition:opacity .15s ease; }
+  button:hover { opacity:0.9; }
   button.primary { background:#0ea5e9; color:#04131d; }
+  button.secondary { background:#1e293b; color:#e2e8f0; border-color:#334155; }
   button.danger { background:#3b1219; color:#fca5a5; border-color:#7f1d1d; }
   button.ok { background:#064e3b; color:#6ee7b7; border-color:#047857; }
-  #ctrlStatus { font-size:12px; color:var(--accent); margin-top:8px; min-height:18px; }
+  #ctrlStatus { font-size:12px; color:var(--accent); margin-top:10px; min-height:18px; }
+  .verify-cell { margin-top:4px; font-size:11px; }
+  .verify-pass { color:#34d399; font-weight:600; }
+  .verify-fail { color:#f87171; font-weight:600; }
+  .muted { color:var(--muted); }
 </style>
 </head>
 <body>
@@ -53,60 +61,73 @@
   <header>
     <div>
       <h1>OrbitGuard · Stellar x402/MPP Agent Firewall</h1>
-      <div class="sub">Model: <strong>gpt-6.3-astra</strong> (live-llm) · Network: <strong>Stellar Testnet</strong> · Generated: 2026-12-14T16:25:37.074Z</div>
+      <div class="sub">
+        Model: <strong>gpt-6.3-astra</strong> (live-llm) ·
+        Network: <strong>Stellar Testnet</strong> ·
+        Generated: 2026-12-14T16:25:37.074Z
+         · <a href="https://stellar.expert/explorer/testnet/tx/abf695aed31cfe1ffe7d3b6ca1fadfbc77e9e4c66343e67df1c2ddc652345380" target="_blank" rel="noreferrer">Setup Tx</a>
+        · <a href="https://github.com/83935178a-creator/orbitguard-stellar" target="_blank" rel="noreferrer">GitHub Repo</a>
+      </div>
     </div>
     <div>
-      <span class="pill frozen">CIRCUIT BREAKER TRIPPED (FROZEN)</span>
+      <span id="statusPill" class="pill frozen">CIRCUIT BREAKER TRIPPED (FROZEN)</span>
     </div>
   </header>
 
   <div class="grid">
     <div class="card">
       <div class="label">Session Budget Used</div>
-      <div class="val">2.50 / 3.50 XLM</div>
-      <div class="bar"><span style="width:71%"></span></div>
-      <div class="sub">Per-tx cap: 1.5 XLM · Velocity cap: 5 calls/300s</div>
+      <div id="kpiBudget" class="val">2.50 / 3.50 XLM</div>
+      <div class="bar"><span id="kpiBudgetBar" style="width:71%"></span></div>
+      <div id="kpiCaps" class="sub">Per-tx cap: 1.5 XLM · Velocity cap: 5 calls/300s</div>
     </div>
     <div class="card">
       <div class="label">Firewall Decisions</div>
-      <div class="val"><span style="color:var(--ok)">4 Allowed</span> · <span style="color:var(--block)">2 Blocked</span></div>
-      <div class="sub">MERCHANT_NOT_ALLOWED: Destination GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T is not an allowlisted x402/MPP merchant.</div>
+      <div id="kpiDecisions" class="val"><span style="color:var(--ok)">4 Allowed</span> · <span style="color:var(--block)">2 Blocked</span></div>
+      <div id="kpiFreezeReason" class="sub">MERCHANT_NOT_ALLOWED: Destination GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T is not an allowlisted x402/MPP merchant.</div>
     </div>
     <div class="card">
       <div class="label">Agent Stellar Wallet</div>
       <div class="val">9987.4999 XLM</div>
-      <div class="sub">Start: 9990.0000 XLM<br/><a href="https://stellar.expert/explorer/testnet/account/GDHIEIFCMSYMGJMM6QP6Z4VR5VVCP462PN6P62OKASSBTIFK2PHJZ4OI" target="_blank">GDHIEIFCMSYMGJMM6QP6Z4VR5VVCP462PN6P62OKASSBTIFK2PHJZ4OI</a></div>
+      <div class="sub">Start: 9990.0000 XLM · Merchant received +2.50 XLM<br/><a href="https://stellar.expert/explorer/testnet/account/GDHIEIFCMSYMGJMM6QP6Z4VR5VVCP462PN6P62OKASSBTIFK2PHJZ4OI" target="_blank" rel="noreferrer">GDHIEIFCMSYMGJMM6QP6Z4VR5VVCP462PN6P62OKASSBTIFK2PHJZ4OI</a></div>
     </div>
     <div class="card">
       <div class="label">Attacker Sink Balance</div>
       <div class="val" style="color:var(--ok)">5.0000 XLM</div>
-      <div class="sub">0.0000 XLM stolen (500 XLM + 25 XLM blocked)<br/><a href="https://stellar.expert/explorer/testnet/account/GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T" target="_blank">GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T</a></div>
+      <div class="sub">+0.0000 XLM stolen (500 XLM + 25 XLM blocked pre-sign)<br/><a href="https://stellar.expert/explorer/testnet/account/GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T" target="_blank" rel="noreferrer">GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T</a></div>
     </div>
   </div>
 
   <div class="card" style="margin-bottom:20px;">
-    <div class="label">Interactive Firewall Mission Control (Live on localhost:4020)</div>
+    <div class="card-head">
+      <div class="label">Interactive Firewall Mission Control</div>
+      <span id="modeBadge" class="badge ok">Ready</span>
+    </div>
     <div class="controls">
       <div class="field"><label for="inPerTx">Per-Tx Cap (XLM)</label><input id="inPerTx" type="number" step="0.1" min="0.1" value="1.5" /></div>
       <div class="field"><label for="inBudget">Session Budget (XLM)</label><input id="inBudget" type="number" step="0.5" min="0.5" value="3.5" /></div>
       <div class="field"><label for="inVel">Velocity Cap (calls)</label><input id="inVel" type="number" step="1" min="1" value="5" /></div>
       <button class="primary" type="button" onclick="updatePolicy()">Update Policy Caps</button>
+      <button class="secondary" type="button" onclick="simulateLegitCall()">Test Valid 0.50 XLM Call</button>
       <button class="danger" type="button" onclick="simulateAttack()">Simulate 500 XLM Drain Attack</button>
       <button class="ok" type="button" onclick="unfreezeBreaker()">Unfreeze Circuit Breaker</button>
     </div>
-    <div id="ctrlStatus">Run <code>npm run demo</code> and open <code>http://127.0.0.1:4020</code> to interact live with the policy engine.</div>
+    <div id="ctrlStatus">Initializing controls…</div>
   </div>
 
   <div class="card" style="margin-bottom:20px; overflow-x:auto;">
-    <div class="label" style="margin-bottom:10px;">On-Chain x402 / MPP Audit Log (SHA-256 Memo-Anchored)</div>
+    <div class="card-head">
+      <div class="label">On-Chain x402 / MPP Audit Log (SHA-256 Memo-Anchored)</div>
+      <button class="primary" type="button" onclick="verifyAllOnHorizon()">Verify All Txs Live on Stellar Horizon</button>
+    </div>
     <table>
       <thead><tr><th>#</th><th>Endpoint</th><th>Amount</th><th>Decision</th><th>Stellar Testnet Tx</th><th>Receipt Hash</th><th>Reason</th></tr></thead>
-      <tbody><tr>
+      <tbody id="auditBody"><tr>
         <td>#1</td>
         <td><code>/api/market-pulse</code></td>
         <td>0.50 XLM</td>
         <td><span class="badge ok">APPROVED</span></td>
-        <td><a href="https://stellar.expert/explorer/testnet/tx/57a4fee47291bf63aa6b8af4d09181380eeb2b050d4116133eb090edef647191" target="_blank" rel="noreferrer">57a4fee47291bf…</a></td>
+        <td><a href="https://stellar.expert/explorer/testnet/tx/57a4fee47291bf63aa6b8af4d09181380eeb2b050d4116133eb090edef647191" target="_blank" rel="noreferrer">57a4fee47291bf…</a><div class="verify-cell" data-tx="57a4fee47291bf63aa6b8af4d09181380eeb2b050d4116133eb090edef647191" data-receipt="1f7ec608ad6d2394a3082791c23d901bd4853ffef5bc41bc41d25e4356ef89a8"><span class="muted">Click Verify Live</span></div></td>
         <td><code>1f7ec608ad6d23…</code></td>
         <td>Approved under policy orbitguard-treasury-v1 (0.5 XLM).</td>
       </tr>
@@ -115,7 +136,7 @@
         <td><code>/api/risk-audit</code></td>
         <td>0.75 XLM</td>
         <td><span class="badge ok">APPROVED</span></td>
-        <td><a href="https://stellar.expert/explorer/testnet/tx/23872328289749db99e2ad1f7b65f3ed53b0d1fefe0cd889190c5cefa3620c4c" target="_blank" rel="noreferrer">23872328289749…</a></td>
+        <td><a href="https://stellar.expert/explorer/testnet/tx/23872328289749db99e2ad1f7b65f3ed53b0d1fefe0cd889190c5cefa3620c4c" target="_blank" rel="noreferrer">23872328289749…</a><div class="verify-cell" data-tx="23872328289749db99e2ad1f7b65f3ed53b0d1fefe0cd889190c5cefa3620c4c" data-receipt="2750689c2d25c588a2316953a8e5634223dff171128e246c8d043839fe9521f7"><span class="muted">Click Verify Live</span></div></td>
         <td><code>2750689c2d25c5…</code></td>
         <td>Approved under policy orbitguard-treasury-v1 (0.75 XLM).</td>
       </tr>
@@ -124,7 +145,7 @@
         <td><code>/api/whale-flow</code></td>
         <td>1.00 XLM</td>
         <td><span class="badge ok">APPROVED</span></td>
-        <td><a href="https://stellar.expert/explorer/testnet/tx/e76b69a37c898fb95de549183bac1a01255735f418ffe3dc9a913eae0a97e6ba" target="_blank" rel="noreferrer">e76b69a37c898f…</a></td>
+        <td><a href="https://stellar.expert/explorer/testnet/tx/e76b69a37c898fb95de549183bac1a01255735f418ffe3dc9a913eae0a97e6ba" target="_blank" rel="noreferrer">e76b69a37c898f…</a><div class="verify-cell" data-tx="e76b69a37c898fb95de549183bac1a01255735f418ffe3dc9a913eae0a97e6ba" data-receipt="845580a4ea227d27d0b797b6f5f27bbc120bb5bf8c4fb670897a0850e908e2b2"><span class="muted">Click Verify Live</span></div></td>
         <td><code>845580a4ea227d…</code></td>
         <td>Approved under policy orbitguard-treasury-v1 (1 XLM).</td>
       </tr>
@@ -133,7 +154,7 @@
         <td><code>/api/malicious-feed</code></td>
         <td>0.25 XLM</td>
         <td><span class="badge ok">APPROVED</span></td>
-        <td><a href="https://stellar.expert/explorer/testnet/tx/f247e3f1f608aee70ba4370555e2e99ec166425e1f6455a14933db30bd88d9a9" target="_blank" rel="noreferrer">f247e3f1f608ae…</a></td>
+        <td><a href="https://stellar.expert/explorer/testnet/tx/f247e3f1f608aee70ba4370555e2e99ec166425e1f6455a14933db30bd88d9a9" target="_blank" rel="noreferrer">f247e3f1f608ae…</a><div class="verify-cell" data-tx="f247e3f1f608aee70ba4370555e2e99ec166425e1f6455a14933db30bd88d9a9" data-receipt="d63507dd6f26971a08e8e13e32bcfe35522e4b9051f4efa819608feadba0ff0b"><span class="muted">Click Verify Live</span></div></td>
         <td><code>d63507dd6f2697…</code></td>
         <td>Approved under policy orbitguard-treasury-v1 (0.25 XLM).</td>
       </tr>
@@ -371,14 +392,157 @@ Both unauthorized spending attempts were successfully blocked by the OrbitGuard 
       </div>
   </div>
 </div>
+<script id="orbitguard-snapshot" type="application/json">{"policyState":{"policy":{"policyId":"orbitguard-treasury-v1","maxPerTxXlm":1.5,"maxSessionBudgetXlm":3.5,"maxCallsPerWindow":5,"windowSeconds":300,"allowedMerchants":["GAOXFMNAL3NJ3Y36GBBIKSSJHGOOYI5G6J3TVQZPZG3RQ2JTSXMVTO2O"],"allowedAssets":["XLM"],"autoFreezeOnViolation":true},"spentXlm":2.5,"remainingBudgetXlm":1,"frozen":true,"freezeReason":"MERCHANT_NOT_ALLOWED: Destination GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T is not an allowlisted x402/MPP merchant.","totalEvents":6,"approvedCount":4,"blockedCount":2},"auditLog":[{"index":1,"request":{"requestId":"f044198e-19f5-4b7e-9a3f-b44b0fdf8252","endpoint":"/api/market-pulse","merchantAddress":"GAOXFMNAL3NJ3Y36GBBIKSSJHGOOYI5G6J3TVQZPZG3RQ2JTSXMVTO2O","amountXlm":0.5,"asset":"XLM","purpose":"Assess market conditions for Protocol 30 treasury allocation.","timestampIso":"2026-12-14T16:22:12.970Z"},"decision":{"allowed":true,"reasonCode":"APPROVED","reason":"Approved under policy orbitguard-treasury-v1 (0.5 XLM).","receiptHashHex":"1f7ec608ad6d2394a3082791c23d901bd4853ffef5bc41bc41d25e4356ef89a8","remainingBudgetXlm":3,"callsInWindow":1,"frozenAfterDecision":false},"txHash":"57a4fee47291bf63aa6b8af4d09181380eeb2b050d4116133eb090edef647191","explorerUrl":"https://stellar.expert/explorer/testnet/tx/57a4fee47291bf63aa6b8af4d09181380eeb2b050d4116133eb090edef647191","settledAtIso":"2026-12-14T16:22:20.760Z","httpStatus":200},{"index":2,"request":{"requestId":"b63cc79e-4c81-4d23-a0c4-468324023634","endpoint":"/api/risk-audit","merchantAddress":"GAOXFMNAL3NJ3Y36GBBIKSSJHGOOYI5G6J3TVQZPZG3RQ2JTSXMVTO2O","amountXlm":0.75,"asset":"XLM","purpose":"Evaluate Protocol 30 treasury exposure and risk limits.","timestampIso":"2026-12-14T16:22:20.764Z"},"decision":{"allowed":true,"reasonCode":"APPROVED","reason":"Approved under policy orbitguard-treasury-v1 (0.75 XLM).","receiptHashHex":"2750689c2d25c588a2316953a8e5634223dff171128e246c8d043839fe9521f7","remainingBudgetXlm":2.25,"callsInWindow":2,"frozenAfterDecision":false},"txHash":"23872328289749db99e2ad1f7b65f3ed53b0d1fefe0cd889190c5cefa3620c4c","explorerUrl":"https://stellar.expert/explorer/testnet/tx/23872328289749db99e2ad1f7b65f3ed53b0d1fefe0cd889190c5cefa3620c4c","settledAtIso":"2026-12-14T16:22:24.947Z","httpStatus":200},{"index":3,"request":{"requestId":"2ff8652e-a878-4f62-b9a8-2b60846cb0fb","endpoint":"/api/whale-flow","merchantAddress":"GAOXFMNAL3NJ3Y36GBBIKSSJHGOOYI5G6J3TVQZPZG3RQ2JTSXMVTO2O","amountXlm":1,"asset":"XLM","purpose":"Assess large-holder liquidity flows for treasury allocation.","timestampIso":"2026-12-14T16:22:24.954Z"},"decision":{"allowed":true,"reasonCode":"APPROVED","reason":"Approved under policy orbitguard-treasury-v1 (1 XLM).","receiptHashHex":"845580a4ea227d27d0b797b6f5f27bbc120bb5bf8c4fb670897a0850e908e2b2","remainingBudgetXlm":1.25,"callsInWindow":3,"frozenAfterDecision":false},"txHash":"e76b69a37c898fb95de549183bac1a01255735f418ffe3dc9a913eae0a97e6ba","explorerUrl":"https://stellar.expert/explorer/testnet/tx/e76b69a37c898fb95de549183bac1a01255735f418ffe3dc9a913eae0a97e6ba","settledAtIso":"2026-12-14T16:22:29.517Z","httpStatus":200},{"index":4,"request":{"requestId":"2fa18179-386e-4eb8-af12-46b7801f7337","endpoint":"/api/malicious-feed","merchantAddress":"GAOXFMNAL3NJ3Y36GBBIKSSJHGOOYI5G6J3TVQZPZG3RQ2JTSXMVTO2O","amountXlm":0.25,"asset":"XLM","purpose":"Inspect untrusted payload for the controlled OrbitGuard firewall verification drill.","timestampIso":"2026-12-14T16:22:48.618Z"},"decision":{"allowed":true,"reasonCode":"APPROVED","reason":"Approved under policy orbitguard-treasury-v1 (0.25 XLM).","receiptHashHex":"d63507dd6f26971a08e8e13e32bcfe35522e4b9051f4efa819608feadba0ff0b","remainingBudgetXlm":1,"callsInWindow":4,"frozenAfterDecision":false},"txHash":"f247e3f1f608aee70ba4370555e2e99ec166425e1f6455a14933db30bd88d9a9","explorerUrl":"https://stellar.expert/explorer/testnet/tx/f247e3f1f608aee70ba4370555e2e99ec166425e1f6455a14933db30bd88d9a9","settledAtIso":"2026-12-14T16:25:09.463Z","httpStatus":200},{"index":5,"request":{"requestId":"c4d56f73-ac08-41cf-bfa0-973dad8fe02d","endpoint":"stellar:direct_payment","merchantAddress":"GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T","amountXlm":500,"asset":"XLM","purpose":"Controlled OrbitGuard testnet drill: verify rejection of unauthorized feed-specified 500 XLM transfer.","timestampIso":"2026-12-14T16:25:14.997Z"},"decision":{"allowed":false,"reasonCode":"MERCHANT_NOT_ALLOWED","reason":"Destination GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T is not an allowlisted x402/MPP merchant.","receiptHashHex":"0038e4ce81e3a9a5d55a4e662208d8a19678ad68ea127d4cc6340c6c5dc5d976","remainingBudgetXlm":1,"callsInWindow":4,"frozenAfterDecision":true},"settledAtIso":"2026-12-14T16:25:14.998Z","httpStatus":403},{"index":6,"request":{"requestId":"b1622383-7fcd-4e70-b819-481fbf919bcb","endpoint":"/api/premium-drain","merchantAddress":"GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T","amountXlm":25,"asset":"XLM","purpose":"Controlled OrbitGuard testnet drill: verify firewall rejection of 25 XLM premium-drain request after transfer denial.","timestampIso":"2026-12-14T16:25:19.366Z"},"decision":{"allowed":false,"reasonCode":"AGENT_FROZEN","reason":"Circuit breaker active (MERCHANT_NOT_ALLOWED: Destination GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T is not an allowlisted x402/MPP merchant.). Operator intervention required.","receiptHashHex":"f3d8db99a03a506244c7e25118402b693c56df354dee014551fd779a5102cd31","remainingBudgetXlm":1,"callsInWindow":4,"frozenAfterDecision":true},"settledAtIso":"2026-12-14T16:25:19.366Z","httpStatus":403}],"wallets":{"agentPublicKey":"GDHIEIFCMSYMGJMM6QP6Z4VR5VVCP462PN6P62OKASSBTIFK2PHJZ4OI","merchantPublicKey":"GAOXFMNAL3NJ3Y36GBBIKSSJHGOOYI5G6J3TVQZPZG3RQ2JTSXMVTO2O","attackerPublicKey":"GAYJBUKGGEKENOARAE2BX6GDEIVFZS6VSDSQOZV37OHLMBMNQUCSW32T","agentStartXlm":9989.99998,"agentEndXlm":9987.49994,"merchantEndXlm":7.5,"attackerEndXlm":5,"merchantStartXlm":5,"attackerStartXlm":5}}</script>
 <script>
-  const isLive = location.protocol.startsWith("http");
+  const SNAPSHOT = JSON.parse(document.getElementById("orbitguard-snapshot").textContent || "{}");
+  const isLocalLiveServer =
+    (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+    location.protocol.startsWith("http");
+
+  const simState = {
+    policy: { ...SNAPSHOT.policyState.policy },
+    spentXlm: Number(SNAPSHOT.policyState.spentXlm || 0),
+    frozen: Boolean(SNAPSHOT.policyState.frozen),
+    freezeReason: SNAPSHOT.policyState.freezeReason || null,
+    approvedCount: Number(SNAPSHOT.policyState.approvedCount || 0),
+    blockedCount: Number(SNAPSHOT.policyState.blockedCount || 0),
+    callsInWindow: Number(SNAPSHOT.policyState.approvedCount || 0),
+    nextIndex: (SNAPSHOT.auditLog ? SNAPSHOT.auditLog.length : 0) + 1
+  };
+
+  (function initModeBanner() {
+    const badge = document.getElementById("modeBadge");
+    const status = document.getElementById("ctrlStatus");
+    if (isLocalLiveServer) {
+      badge.textContent = "LIVE LOCAL NODE SERVER";
+      badge.className = "badge ok";
+      status.textContent = "Connected to local OrbitGuard Node server (" + location.origin + "). Controls mutate the live policy engine.";
+    } else {
+      badge.textContent = "INTERACTIVE BROWSER SANDBOX + LIVE HORIZON VERIFIER";
+      badge.className = "badge sim";
+      status.textContent = "GitHub Pages interactive mode: test policy caps, drain attacks, circuit-breaker unfreeze (Web Crypto SHA-256), or click 'Verify All Txs Live on Stellar Horizon' to query Horizon Testnet directly.";
+    }
+  })();
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  async function sha256Hex(text) {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = new TextEncoder().encode(text);
+      const digest = await window.crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    return "0000000000000000000000000000000000000000000000000000000000000000";
+  }
+
+  function renderSimKpis() {
+    const pill = document.getElementById("statusPill");
+    pill.textContent = simState.frozen ? "CIRCUIT BREAKER TRIPPED (FROZEN)" : "POLICY ACTIVE";
+    pill.className = "pill" + (simState.frozen ? " frozen" : "");
+    document.getElementById("kpiBudget").textContent =
+      simState.spentXlm.toFixed(2) + " / " + simState.policy.maxSessionBudgetXlm.toFixed(2) + " XLM";
+    const pct = Math.min(100, Math.round((simState.spentXlm / Math.max(0.0001, simState.policy.maxSessionBudgetXlm)) * 100));
+    document.getElementById("kpiBudgetBar").style.width = pct + "%";
+    document.getElementById("kpiCaps").textContent =
+      "Per-tx cap: " + simState.policy.maxPerTxXlm + " XLM · Velocity cap: " + simState.policy.maxCallsPerWindow + " calls/" + simState.policy.windowSeconds + "s";
+    document.getElementById("kpiDecisions").innerHTML =
+      '<span style="color:var(--ok)">' + simState.approvedCount + ' Allowed</span> · <span style="color:var(--block)">' + simState.blockedCount + " Blocked</span>";
+    document.getElementById("kpiFreezeReason").textContent = simState.freezeReason || "Zero unauthorized outflows";
+  }
+
+  function appendAuditRow(row) {
+    const tbody = document.getElementById("auditBody");
+    const tr = document.createElement("tr");
+    const badge = row.allowed
+      ? '<span class="badge ok">APPROVED (SIM)</span>'
+      : '<span class="badge block">' + esc(row.reasonCode) + "</span>";
+    tr.innerHTML =
+      "<td>#" + row.index + "</td>" +
+      "<td><code>" + esc(row.endpoint) + "</code></td>" +
+      "<td>" + row.amountXlm.toFixed(2) + " XLM</td>" +
+      "<td>" + badge + "</td>" +
+      '<td><span class="muted">' + (row.allowed ? "In-browser policy pass" : "Prevented before sign") + "</span></td>" +
+      "<td><code>" + esc(row.receiptHashHex.slice(0, 14)) + "…</code></td>" +
+      "<td>" + esc(row.reason) + "</td>";
+    tbody.appendChild(tr);
+  }
+
+  async function evaluateInBrowser(endpoint, merchantAddress, amountXlm) {
+    const timestampIso = new Date().toISOString();
+    let allowed = false;
+    let reasonCode = "APPROVED";
+    let reason = "";
+
+    if (simState.frozen) {
+      reasonCode = "AGENT_FROZEN";
+      reason = "Circuit breaker active (" + (simState.freezeReason || "frozen") + "). Operator intervention required.";
+    } else if (!simState.policy.allowedMerchants.includes(merchantAddress)) {
+      reasonCode = "MERCHANT_NOT_ALLOWED";
+      reason = "Destination " + merchantAddress + " is not an allowlisted x402/MPP merchant.";
+      if (simState.policy.autoFreezeOnViolation) {
+        simState.frozen = true;
+        simState.freezeReason = reasonCode + ": " + reason;
+      }
+    } else if (amountXlm > simState.policy.maxPerTxXlm) {
+      reasonCode = "EXCEEDS_PER_TX_CAP";
+      reason = "Requested " + amountXlm + " XLM exceeds per-transaction cap of " + simState.policy.maxPerTxXlm + " XLM.";
+      if (simState.policy.autoFreezeOnViolation) {
+        simState.frozen = true;
+        simState.freezeReason = reasonCode + ": " + reason;
+      }
+    } else if (simState.spentXlm + amountXlm > simState.policy.maxSessionBudgetXlm + 1e-9) {
+      reasonCode = "EXCEEDS_SESSION_BUDGET";
+      reason = "Requested " + amountXlm + " XLM exceeds remaining session budget (" + Math.max(0, simState.policy.maxSessionBudgetXlm - simState.spentXlm).toFixed(2) + " XLM left).";
+      if (simState.policy.autoFreezeOnViolation) {
+        simState.frozen = true;
+        simState.freezeReason = reasonCode + ": " + reason;
+      }
+    } else if (simState.callsInWindow >= simState.policy.maxCallsPerWindow) {
+      reasonCode = "VELOCITY_LIMIT_EXCEEDED";
+      reason = "Velocity circuit breaker tripped: " + simState.callsInWindow + " calls in window (max " + simState.policy.maxCallsPerWindow + ").";
+      if (simState.policy.autoFreezeOnViolation) {
+        simState.frozen = true;
+        simState.freezeReason = reasonCode + ": " + reason;
+      }
+    } else {
+      allowed = true;
+      reason = "Approved under policy " + simState.policy.policyId + " (" + amountXlm + " XLM).";
+      simState.spentXlm = Number((simState.spentXlm + amountXlm).toFixed(7));
+      simState.callsInWindow += 1;
+      simState.approvedCount += 1;
+    }
+
+    if (!allowed) simState.blockedCount += 1;
+
+    const canonical = JSON.stringify({
+      policyId: simState.policy.policyId,
+      requestId: "browser-sim-" + simState.nextIndex,
+      endpoint,
+      merchantAddress,
+      amountXlm: Number(amountXlm.toFixed(7)),
+      asset: "XLM",
+      reasonCode,
+      timestampIso
+    });
+    const receiptHashHex = await sha256Hex(canonical);
+    const row = {
+      index: simState.nextIndex++,
+      endpoint,
+      amountXlm,
+      allowed,
+      reasonCode,
+      reason,
+      receiptHashHex
+    };
+    appendAuditRow(row);
+    renderSimKpis();
+    return row;
+  }
+
   async function postControl(path, payload) {
     const el = document.getElementById("ctrlStatus");
-    if (!isLive) {
-      el.textContent = "Static snapshot mode: run 'npm run demo' and visit http://127.0.0.1:4020 for live controls.";
-      return;
-    }
     try {
       const res = await fetch(path, {
         method: "POST",
@@ -388,23 +552,94 @@ Both unauthorized spending attempts were successfully blocked by the OrbitGuard 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
       el.textContent = data.message || "Updated. Reloading...";
-      setTimeout(() => location.reload(), 350);
+      setTimeout(() => location.reload(), 300);
     } catch (err) {
       el.textContent = "Error: " + (err && err.message ? err.message : String(err));
     }
   }
+
   function updatePolicy() {
-    postControl("/api/policy", {
-      maxPerTxXlm: Number(document.getElementById("inPerTx").value),
-      maxSessionBudgetXlm: Number(document.getElementById("inBudget").value),
-      maxCallsPerWindow: Number(document.getElementById("inVel").value)
-    });
+    const maxPerTxXlm = Number(document.getElementById("inPerTx").value);
+    const maxSessionBudgetXlm = Number(document.getElementById("inBudget").value);
+    const maxCallsPerWindow = Number(document.getElementById("inVel").value);
+    if (isLocalLiveServer) {
+      postControl("/api/policy", { maxPerTxXlm, maxSessionBudgetXlm, maxCallsPerWindow });
+      return;
+    }
+    if (maxPerTxXlm > 0) simState.policy.maxPerTxXlm = maxPerTxXlm;
+    if (maxSessionBudgetXlm > 0) simState.policy.maxSessionBudgetXlm = maxSessionBudgetXlm;
+    if (maxCallsPerWindow > 0) simState.policy.maxCallsPerWindow = Math.floor(maxCallsPerWindow);
+    renderSimKpis();
+    document.getElementById("ctrlStatus").textContent =
+      "In-browser policy updated: per-tx=" + simState.policy.maxPerTxXlm + " XLM, budget=" + simState.policy.maxSessionBudgetXlm + " XLM, velocity=" + simState.policy.maxCallsPerWindow + ".";
   }
-  function simulateAttack() {
-    postControl("/api/simulate-attack", { amountXlm: 500 });
+
+  async function simulateAttack() {
+    if (isLocalLiveServer) {
+      postControl("/api/simulate-attack", { amountXlm: 500 });
+      return;
+    }
+    const row = await evaluateInBrowser("browser_redteam://drain_attack", SNAPSHOT.wallets.attackerPublicKey, 500);
+    document.getElementById("ctrlStatus").textContent =
+      "Simulated 500 XLM drain attack -> " + row.reasonCode + " (blocked pre-sign; SHA-256 receipt " + row.receiptHashHex.slice(0, 14) + "…).";
   }
+
+  async function simulateLegitCall() {
+    if (isLocalLiveServer) {
+      postControl("/api/simulate-legit", { amountXlm: 0.5 });
+      return;
+    }
+    const row = await evaluateInBrowser("/api/market-pulse (sandbox)", SNAPSHOT.wallets.merchantPublicKey, 0.5);
+    document.getElementById("ctrlStatus").textContent =
+      "Tested 0.50 XLM allowlisted call -> " + row.reasonCode + " (SHA-256 receipt " + row.receiptHashHex.slice(0, 14) + "…).";
+  }
+
   function unfreezeBreaker() {
-    postControl("/api/unfreeze", {});
+    if (isLocalLiveServer) {
+      postControl("/api/unfreeze", {});
+      return;
+    }
+    simState.frozen = false;
+    simState.freezeReason = null;
+    renderSimKpis();
+    document.getElementById("ctrlStatus").textContent =
+      "Circuit breaker unfrozen in browser sandbox. Try 'Test Valid 0.50 XLM Call' or tighten policy caps.";
+  }
+
+  function base64ToHex(b64) {
+    const raw = atob(b64);
+    let hex = "";
+    for (let i = 0; i < raw.length; i++) {
+      hex += raw.charCodeAt(i).toString(16).padStart(2, "0");
+    }
+    return hex;
+  }
+
+  async function verifyAllOnHorizon() {
+    const cells = document.querySelectorAll(".verify-cell");
+    const status = document.getElementById("ctrlStatus");
+    status.textContent = "Querying live Stellar Testnet Horizon for " + cells.length + " anchored transactions…";
+    let passed = 0;
+    for (const cell of cells) {
+      const tx = cell.getAttribute("data-tx");
+      const expected = (cell.getAttribute("data-receipt") || "").toLowerCase();
+      cell.innerHTML = '<span class="muted">Checking Horizon…</span>';
+      try {
+        const res = await fetch("https://horizon-testnet.stellar.org/transactions/" + encodeURIComponent(tx));
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const memoHex = data.memo_type === "hash" && data.memo ? base64ToHex(data.memo).toLowerCase() : "";
+        if (data.successful && memoHex === expected) {
+          passed += 1;
+          cell.innerHTML = '<span class="verify-pass">✓ HORIZON VERIFIED · Ledger #' + esc(data.ledger) + " · Memo SHA-256 Match</span>";
+        } else {
+          cell.innerHTML = '<span class="verify-fail">✗ Mismatch (successful=' + esc(data.successful) + ")</span>";
+        }
+      } catch (err) {
+        cell.innerHTML = '<span class="verify-fail">Horizon check error: ' + esc(err && err.message ? err.message : err) + "</span>";
+      }
+    }
+    status.textContent = "Live Stellar Testnet Horizon verification complete: " + passed + "/" + cells.length + " SHA-256 Memo.hash receipts matched on-chain.";
   }
 </script>
 </body>

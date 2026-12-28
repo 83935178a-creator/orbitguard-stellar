@@ -87,13 +87,16 @@ async function main() {
   const snapshot: DashboardSnapshot = {
     generatedAtIso: new Date().toISOString(),
     network: "Stellar Testnet",
+    setupTxHash,
     wallets: {
       agentPublicKey: agentKp.publicKey(),
       merchantPublicKey: merchantKp.publicKey(),
       attackerPublicKey: attackerKp.publicKey(),
       agentStartXlm,
       agentEndXlm,
+      merchantStartXlm,
       merchantEndXlm,
+      attackerStartXlm,
       attackerEndXlm,
     },
     policyState: policyEngine.getState(),
@@ -103,16 +106,14 @@ async function main() {
 
   const outDir = path.resolve(process.cwd(), "artifacts");
   fs.mkdirSync(outDir, { recursive: true });
+  const renderedHtml = renderDashboardHtml(snapshot);
   fs.writeFileSync(
     path.join(outDir, "latest-run.json"),
     JSON.stringify(snapshot, null, 2),
     "utf-8",
   );
-  fs.writeFileSync(
-    path.join(outDir, "dashboard.html"),
-    renderDashboardHtml(snapshot),
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(outDir, "dashboard.html"), renderedHtml, "utf-8");
+  fs.writeFileSync(path.resolve(process.cwd(), "index.html"), renderedHtml, "utf-8");
 
   console.log("\n=== [5/5] Verified Stellar Testnet Summary ===");
   console.log(
