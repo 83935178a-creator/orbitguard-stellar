@@ -28,15 +28,15 @@ Standard x402 / MPP paywalls solve *how* an AI agent pays for an API call, but l
 
 ```mermaid
 flowchart LR
-    A["Autonomous AI Agent<br/>(GPT-6.3 Astra via /v1/responses)"] -->|Tool Call| B["OrbitGuard Firewall Client<br/>(Policy Engine + Circuit Breaker)"]
-    B -->|1. Probe| C["x402 / MPP Tool Server<br/>(HTTP 402 + Live Horizon Telemetry)"]
-    C -->|2. 402 Invoice| B
-    B -->|3a. Policy Denied -> Freeze| D["Blocked Pre-Sign<br/>(0.00000 XLM Sent)"]
-    B -->|3b. Approved -> Memo.hash(SHA-256)| E["Stellar Testnet<br/>(Horizon + Friendbot)"]
-    E -->|4. Verified txHash + Memo.hash| C
-    C -->|5. Paid Telemetry| A
-    B --> F["Interactive Mission Control<br/>(localhost:4020 + GitHub Pages)"]
-    E --> G["Standalone Receipt Verifier<br/>(npm run verify -- --all)"]
+    A["Autonomous AI Agent<br/>GPT-6.3 Astra via /v1/responses"] -->|"Tool Call"| B["OrbitGuard Firewall Client<br/>Policy Engine + Circuit Breaker"]
+    B -->|"1. Probe"| C["x402 / MPP Tool Server<br/>HTTP 402 + Live Horizon Telemetry"]
+    C -->|"2. 402 Invoice"| B
+    B -->|"3a. Policy Denied: Freeze"| D["Blocked Pre-Sign<br/>0.00000 XLM Sent"]
+    B -->|"3b. Approved: SHA-256 Memo.hash"| E["Stellar Testnet<br/>Horizon + Friendbot"]
+    E -->|"4. Verified txHash + Memo.hash"| C
+    C -->|"5. Paid Telemetry"| A
+    B --> F["Interactive Mission Control<br/>localhost:4020 + GitHub Pages"]
+    E --> G["Standalone Receipt Verifier<br/>npm run verify -- --all"]
 ```
 
 ---
